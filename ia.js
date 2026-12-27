@@ -29,7 +29,7 @@ export function validar(o) {
   // Sin ":" (metaetiquetas como rating:) ni "-" delante (negación).
   const anime = (Array.isArray(o.anime) ? o.anime : [])
     .filter((e) => typeof e === 'string')
-    .map((e) => e.trim().toLowerCase())
+    .map((e) => e.trim().toLowerCase().replace(/^(?!(rating|order|score|status|user|id|limit|source|parent|pool|is|has):)(\w+):/, '$2_'))
     .filter((e) => /^(?!-)[a-z0-9_().\-'!]{1,60}$/.test(e) && !terminoProhibido(e))
     .slice(0, 2);
   return {

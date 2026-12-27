@@ -76,9 +76,13 @@ japon:japan|japones:japanese|japonesa:japanese|neon:neon|luz:light|fuego:fire|fu
 agua:water|rojo:red|roja:red|azul:blue|verde:green|amarillo:yellow|morado:purple|violeta:purple|naranja:orange|
 negro:black|negra:black|blanco:white|blanca:white|dorado:golden|plateado:silver|oscuro:dark|oscura:dark|
 colorido:colorful|clasico:classic|antiguo:old|moderno:modern|futuro:future|futurista:futuristic|
-minimalista:minimalist|abstracto:abstract|relajante:calm|tranquilo:calm|solitario:lonely|instinto:instinct|
+minimalista:minimalist|abstracto:abstract|relajante:calm|tranquilo:calm|solitario:lonely|instinto:instinct|ataque titan:attack on titan|bola dragon:dragon ball|caballero zodiaco:saint seiya|
+guardian noche:demon slayer|montana nevada:snowy mountain|
 chica:girl|chico:boy|videojuego:video game|futbol:football|musica:music|guitarra:guitar|libro:book|cafe:coffee
 `.split('|').map((par) => par.trim().split(':')));
+
+// Palabras corrientes («blue», «new»...): nunca son por sí solas una serie («blue» no es «blue_lock»).
+const CORRIENTES = new Set(Object.values(DICCIONARIO).flatMap((v) => v.split(' ')));
 
 const singulares = (p) => [p, p.replace(/s$/, ''), p.replace(/es$/, ''), p.replace(/ces$/, 'z')];
 const buscarEntrada = (formas) => formas.find((v) => Object.hasOwn(DICCIONARIO, v));
@@ -110,30 +114,46 @@ export function ngramas(palabras) {
   return lista;
 }
 
-// El autocompletado devuelve cosas sin relación con palabras desconocidas: hay que ser estricto.
+const trozos = (nombre) => String(nombre ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// Las etiquetas de artista (1) o técnicas (5) que coinciden con una palabra común no son el tema.
+const esTema = (e) => e.category !== 1 && e.category !== 5;
+const esObra = (e) => e.category === 3 || e.category === 4; // serie o personaje
+
+const CONOCIDA = 300; // ilustraciones a partir de las que una serie o personaje se da por conocido
+
+// El autocompletado devuelve cosas sin relación con palabras desconocidas: la etiqueta, o el alias
+// por el que ha salido, tiene que empezar por lo buscado o acabar en ello («goku» -> «son_goku»), sin contar
+// lo que va entre paréntesis. Las poco usadas solo valen si coinciden del todo («new_york» no es «new_york_yankees»).
 export function aceptarAutocomplete(busqueda, resultados) {
-  return (resultados ?? []).find((r) => (r.category === 3 || r.category === 4 || r.value === busqueda)
-    && (r.value === busqueda || r.value.split(/[_()]+/).includes(busqueda)));
+  const pedida = trozos(busqueda).join(' ');
+  const casa = (r, nombre) => {
+    const limpio = trozos(String(nombre ?? '').replace(/_?\(.*/, '')).join(' ');
+    return limpio === pedida || (r.post_count >= CONOCIDA && (limpio.startsWith(`${pedida} `)
+      || (!pedida.includes(' ') && limpio.endsWith(` ${pedida}`))));
+  };
+  return (resultados ?? []).find((r) => (r.value === busqueda && esTema(r)) || (esObra(r)
+    && (casa(r, r.value) || casa(r, r.antecedent))));
 }
 
-export function elegirEtiquetas(palabras, existentes, porPalabra = new Map()) {
+// existentes: etiqueta exacta -> datos. porFrase: palabras buscadas -> resultado del autocompletado.
+export function elegirEtiquetas(palabras, existentes, porFrase = new Map()) {
   const usadas = new Set();
   const elegidas = new Map();
   for (const { nombre, desde, hasta } of ngramas(palabras)) {
     const posiciones = [...Array(hasta - desde).keys()].map((i) => desde + i);
-    if (!existentes.has(nombre) || posiciones.some((i) => usadas.has(i))) continue;
+    const exacta = existentes.get(nombre);
+    const datos = exacta ?? porFrase.get(nombre);
+    if (!datos || posiciones.some((i) => usadas.has(i))) continue;
     posiciones.forEach((i) => usadas.add(i));
-    elegidas.set(nombre, existentes.get(nombre));
+    elegidas.set(exacta ? nombre : datos.value, datos);
   }
-  palabras.forEach((p, i) => {
-    const r = porPalabra.get(p);
-    if (!usadas.has(i) && r) elegidas.set(r.value, r);
-  });
-  const propia = (e) => (e.category === 3 || e.category === 4 ? 0 : 1);
   const lista = [...elegidas].filter(([nombre]) => !terminoProhibido(nombre));
-  if (lista.length > 2) lista.sort(([, a], [, b]) => propia(a) - propia(b) || a.post_count - b.post_count);
-  return lista.slice(0, 2).map(([nombre]) => nombre);
+  if (lista.length > 2) lista.sort(([, a], [, b]) => esObra(b) - esObra(a) || a.post_count - b.post_count);
+  return resumir(lista.slice(0, 2));
 }
+
+// obra: se busca una serie o un personaje conocido, y las fotos reales solo meterían ruido.
+const resumir = (lista) => ({ anime: lista.map(([nombre]) => nombre), obra: lista.some(([, datos]) => esObra(datos) && datos.post_count >= CONOCIDA) });
 
 // ---------- Red ----------
 
@@ -181,20 +201,23 @@ async function autocompletar(palabra, signal) {
 }
 
 export async function buscarEtiquetas(palabras, signal) {
-  const cortas = palabras.slice(0, 8);
-  const existentes = await consultarEtiquetas([...new Set(ngramas(cortas).map((n) => n.nombre))], signal);
-  const cubiertas = new Set([...existentes.keys()].flatMap((nombre) => nombre.split('_')));
-  const sueltas = cortas.filter((p) => !cubiertas.has(p) && p.length > 2).slice(0, 4);
-  const resultados = await Promise.all(sueltas.map((p) => autocompletar(p, signal)));
-  return elegirEtiquetas(cortas, existentes, new Map(sueltas.map((p, i) => [p, resultados[i]])));
+  const cortas = palabras.slice(0, 6);
+  const nombres = [...new Set(ngramas(cortas).map((n) => n.nombre))];
+  const existentes = new Map([...await consultarEtiquetas(nombres, signal)].filter(([, t]) => esTema(t)));
+  // De menos a más palabras: si no caben todas, que no falten las sueltas.
+  const dudosas = [...nombres].reverse().filter((n) => !existentes.has(n) && n.length > 3 && !CORRIENTES.has(n)).slice(0, 10);
+  const resultados = await Promise.all(dudosas.map((n) => autocompletar(n, signal)));
+  return elegirEtiquetas(cortas, existentes, new Map(dudosas.map((n, i) => [n, resultados[i]])));
 }
 
 // Para las etiquetas que propone la IA: las que no existen se tiran.
 export async function comprobarEtiquetas(etiquetas, signal) {
   const existentes = await consultarEtiquetas(etiquetas, signal);
-  const reales = await Promise.all(etiquetas.map(async (e) =>
-    (existentes.has(e) ? e : (await autocompletar(e, signal))?.value)));
-  return [...new Set(reales.filter((e) => e && !terminoProhibido(e)))].slice(0, 2);
+  const reales = await Promise.all(etiquetas.map(async (e) => {
+    const datos = existentes.get(e) ?? await autocompletar(e, signal);
+    return datos && [datos.name ?? datos.value, datos];
+  }));
+  return resumir([...new Map(reales.filter((e) => e && !terminoProhibido(e[0])))].slice(0, 2));
 }
 
 // ---------- Cada API a Fondo ----------
@@ -227,14 +250,31 @@ const bonito = (etiquetas) => String(etiquetas ?? '').split(' ').filter(Boolean)
   .join(' y ');
 
 const NO_SIRVEN = new Set(`comic 4koma multiple_views white_background simple_background text_focus monochrome
-sketch reference_sheet`.split(/\s+/));
+sketch reference_sheet parody style_parody speech_bubble subtitled watermark chibi_only letterboxed pillarboxed
+white_border fake_screenshot fake_phone_screenshot screenshot_background screenshot_inset photo_background photo_inset
+game_screenshot_background game_screenshot_inset cosplay_photo multiple_panels text-only_page cover album_cover
+magazine_cover character_sheet poorly_drawn lowres jpeg_artifacts derp
+chibi sticker sticker_sheet sprite_sheet stamp_(object) too_many character_chart color_guide variations
+transparent_background grey_background beige_background two-tone_background`.split(/\s+/));
+const esMeme = (etiqueta) => etiqueta === 'meme' || etiqueta.endsWith('_(meme)');
+
+// Categorías de Commons de fotos que no son un fondo: retratos y grupos de gente, planos, letreros, aparatos.
+const FOTO_NO_SIRVE = /personality rights|group photographs|portrait photographs|diagrams|\bmaps\b|logos|smartphones|\bsigns\b|posters|documents|screenshots|stamps/i;
+
+// ¿La foto va de lo que se busca? Commons también encuentra palabras sueltas en licencias y descripciones.
+export function encaja(texto, palabras) {
+  const partes = normalizar(String(texto).replace(/\b(cc|pd)[- ][\w. -]*/gi, ' ')).split(' ');
+  const raices = palabras.map((p) => (p.length > 3 ? p.replace(/s$/, '') : p));
+  const aciertos = raices.filter((p) => partes.some((t) => (p.length > 3 ? t.startsWith(p) : t === p || t === `${p}s`)));
+  return aciertos.length >= Math.ceil(raices.length * 0.6);
+}
 const EXTENSIONES = new Set(['jpg', 'png', 'webp', 'avif']);
 
 export function deDanbooru(p) {
   const original = soloHttps(p.file_url);
   if (!original || p.is_deleted || p.is_banned || !EXTENSIONES.has(p.file_ext)) return null;
   if (p.rating && p.rating !== 'g') return null;
-  if (String(p.tag_string).split(' ').some((e) => NO_SIRVEN.has(e)) || terminoProhibido(p.tag_string)) return null;
+  if (String(p.tag_string).split(' ').some((e) => NO_SIRVEN.has(e) || esMeme(e)) || terminoProhibido(p.tag_string)) return null;
   const variante = (tipo) => soloHttps(p.media_asset?.variants?.find((v) => v.type === tipo)?.url);
   const titulo = [bonito(p.tag_string_character), bonito(p.tag_string_copyright?.split(' ')[0].replace(/^original$/, ''))].filter(Boolean).join(', ');
   return {
@@ -253,7 +293,7 @@ export function deDanbooru(p) {
   };
 }
 
-export function deCommons(pagina, formato) {
+export function deCommons(pagina, formato, palabras = []) {
   const info = pagina.imageinfo?.[0];
   const original = soloHttps(info?.url);
   const mini = soloHttps(info?.thumburl);
@@ -264,6 +304,7 @@ export function deCommons(pagina, formato) {
   const meta = (clave) => String(info.extmetadata?.[clave]?.value ?? '');
   const titulo = String(pagina.title).replace(/^File:/, '').replace(/\.\w+$/, '').replace(/_/g, ' ');
   if (terminoProhibido(titulo) || terminoProhibido(meta('Categories'))) return null;
+  if (FOTO_NO_SIRVE.test(meta('Categories')) || !encaja(`${titulo} | ${meta('Categories')}`, palabras)) return null;
   return {
     id: `c${pagina.pageid}`,
     fuente: 'Wikimedia Commons',
@@ -287,11 +328,12 @@ function miniOpenverse(original, miniatura) {
   return `https://commons.wikimedia.org/w/index.php?title=Special:FilePath/${encodeURIComponent(nombre)}&width=960`;
 }
 
-export function deOpenverse(r, formato) {
+export function deOpenverse(r, formato, palabras = []) {
   const original = soloHttps(r.url);
   if (!original || r.mature) return null;
   if (formato === 'movil' ? !(r.height >= 1600 && r.width / r.height <= 0.8) : !(r.width >= 1600)) return null;
   if (terminoProhibido(r.title) || terminoProhibido((r.tags ?? []).map((t) => t.name).join(' '))) return null;
+  if (!encaja(`${r.title} ${(r.tags ?? []).map((t) => t.name).join(' ')}`, palabras)) return null;
   const licencia = String(r.license ?? '').toLowerCase();
   const version = r.license_version ?? '';
   return {
@@ -313,16 +355,19 @@ export function deOpenverse(r, formato) {
 
 // ---------- Búsqueda ----------
 
-export function crearBusqueda({ foto: fotoBase = '', fotoMovil, anime = [], tipo = 'ambos', formato = 'ordenador' }, signal) {
+// estricta: lo que ha escrito el usuario; cada foto tiene que ir de eso. Las categorías ya vienen afinadas.
+export function crearBusqueda({ foto: fotoBase = '', fotoMovil, estricta = false, anime = [], tipo = 'ambos', formato = 'ordenador' }, signal) {
   const movil = formato === 'movil';
   const foto = (movil && fotoMovil) || fotoBase;
   const conAnime = tipo !== 'foto' && anime.length > 0;
   const conFoto = tipo !== 'anime' && foto.trim() !== '';
+  const palabras = estricta ? normalizar(foto).split(' ').filter(Boolean) : [];
   const vistos = new Set();
   let etiquetas = anime.slice(0, 2);
   let paginaD = 1;
   let offsetC = 0;
   let paginaO = 1;
+  let sinOpenverse = false;
   let finD = !conAnime;
   let finC = !conFoto;
   let finO = !conFoto;
@@ -342,7 +387,7 @@ export function crearBusqueda({ foto: fotoBase = '', fotoMovil, anime = [], tipo
       // Sin cuenta caben 2 etiquetas y order: cuenta como una; con 2, se ordena aquí cada página.
       const dos = etiquetas.length > 1;
       const limit = dos ? 200 : 100;
-      const tags = `rating:g ${filtros} ${dos ? '' : 'order:score '}${etiquetas.join(' ')}`;
+      const tags = `rating:g ${filtros} ${dos ? `score:>=${estricta ? 5 : 20} ` : 'order:score '}${etiquetas.join(' ')}`;
       let posts;
       try {
         posts = await pedirJson(url(`${DANBOORU}/posts.json`, { limit, page: paginaD, tags }), signal);
@@ -380,7 +425,7 @@ export function crearBusqueda({ foto: fotoBase = '', fotoMovil, anime = [], tipo
     const paginas = [...(datos.query?.pages ?? [])].sort((a, b) => a.index - b.index);
     if (datos.continue?.gsroffset) offsetC = datos.continue.gsroffset;
     else finC = true;
-    return nuevos(paginas.map((p) => deCommons(p, formato)));
+    return nuevos(paginas.map((p) => deCommons(p, formato, palabras)));
   }
 
   async function openverse() {
@@ -390,10 +435,10 @@ export function crearBusqueda({ foto: fotoBase = '', fotoMovil, anime = [], tipo
       }), signal);
       finO = paginaO >= 12 || paginaO >= (datos.page_count ?? 12) || !datos.results.length;
       paginaO++;
-      return nuevos(datos.results.map((r) => deOpenverse(r, formato)));
+      return nuevos(datos.results.map((r) => deOpenverse(r, formato, palabras)));
     } catch (error) {
       if (error.status !== 429) throw error;
-      finO = true; // límite de Openverse: se sigue sin él
+      finO = sinOpenverse = true; // límite de Openverse: se sigue sin él
       return [];
     }
   }
@@ -415,7 +460,12 @@ export function crearBusqueda({ foto: fotoBase = '', fotoMovil, anime = [], tipo
       }
     };
     const fotos = async () => {
-      const deC = finC ? [] : await intentar('Wikimedia Commons', commons);
+      const deC = [];
+      for (let i = 0; i < 3 && !finC && deC.length < 12; i++) {
+        const antes = mal;
+        deC.push(...await intentar('Wikimedia Commons', commons));
+        if (mal > antes) break;
+      }
       // Openverse solo rellena.
       const deO = !finO && deC.length < 12 ? await intentar('Openverse', openverse) : [];
       return [...deC, ...deO];
@@ -426,6 +476,7 @@ export function crearBusqueda({ foto: fotoBase = '', fotoMovil, anime = [], tipo
     ]);
     signal?.throwIfAborted();
     if (mal && !bien) throw new Error('Ninguna fuente responde.');
+    if (sinOpenverse && listas.every((l) => !l.length)) avisos.push('Openverse ha llegado a su límite gratuito por ahora; más tarde puede haber más fotos.');
     const fondos = [];
     for (let i = 0; i < Math.max(...listas.map((l) => l.length)); i++) {
       for (const lista of listas) if (lista[i]) fondos.push(lista[i]);

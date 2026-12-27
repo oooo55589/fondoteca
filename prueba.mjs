@@ -1,7 +1,7 @@
 // node prueba.mjs (sin red: fetch simulado)
 import assert from 'node:assert/strict';
 import {
-  CATEGORIAS, aTexto, aceptarAutocomplete, crearBusqueda, deCommons, deDanbooru, deOpenverse, elegirEtiquetas,
+  CATEGORIAS, aTexto, aceptarAutocomplete, crearBusqueda, deCommons, deDanbooru, deOpenverse, elegirEtiquetas, encaja,
   ngramas, normalizar, soloHttps, terminoProhibido, traducir,
 } from './fuentes.js';
 import { extraerObjeto, preguntar, validar } from './ia.js';
@@ -22,14 +22,26 @@ for (const malo of ['cleavage', 'large_breasts 1girl', 'chica desnuda', 'ropa in
 // Etiquetas
 assert.equal(ngramas(['a', 'b', 'c', 'd', 'e'])[0].nombre, 'a_b_c_d');
 assert.equal(aceptarAutocomplete('coche', [{ value: 'ri_cochet', category: 1 }]), undefined);
-assert.equal(aceptarAutocomplete('goku', [{ value: 'son_goku', category: 4 }]).value, 'son_goku');
+// «re zero» no es Zenless Zone Zero, y su serie gana a las palabras sueltas y quita las fotos.
+const zenless = { value: 'zenless_zone_zero', category: 3, post_count: 9000 };
+const reZero = { value: 're:zero_kara_hajimeru_isekai_seikatsu', category: 3, post_count: 5000 };
+assert.equal(aceptarAutocomplete('re_zero', [zenless, reZero]), reZero);
+assert.equal(aceptarAutocomplete('demon_slayer', [{ value: 'kimetsu_no_yaiba', antecedent: 'demon_slayer_(series)', category: 3 }]).value, 'kimetsu_no_yaiba');
+assert.equal(aceptarAutocomplete('zero', [{ value: 'zero', category: 1, post_count: 900 }]), undefined);
+assert.equal(aceptarAutocomplete('new_york', [{ value: 'new_york_yankees', category: 3, post_count: 90 }]), undefined);
+assert.equal(aceptarAutocomplete('eiffel', [{ value: 'blue_(eiffel_65)', category: 4, post_count: 900 }]), undefined);
+assert.deepEqual(elegirEtiquetas(['re', 'zero'], new Map(), new Map([['re_zero', reZero], ['zero', zenless]])), { anime: [reZero.value], obra: true });
+assert.ok(!encaja('Beach, Ré island | CC-Zero|Beaches of Île de Ré', ['re', 'zero']));
+assert.ok(encaja('Felis catus on snow | Female cats', ['cat', 'snow']));
+assert.equal(deDanbooru({ id: 1, file_url: 'https://x.y/a.jpg', file_ext: 'jpg', rating: 'g', tag_string: '1girl disaster_girl_(meme)' }), null);
+assert.equal(aceptarAutocomplete('goku', [{ value: 'son_goku', category: 4, post_count: 7000 }]).value, 'son_goku');
 const existentes = new Map([
   ['sports_car', { category: 0, post_count: 900 }], ['car', { category: 0, post_count: 9000 }],
   ['night', { category: 0, post_count: 90000 }],
 ]);
-assert.deepEqual(elegirEtiquetas(['sports', 'car', 'night'], existentes), ['sports_car', 'night']);
+assert.deepEqual(elegirEtiquetas(['sports', 'car', 'night'], existentes).anime, ['sports_car', 'night']);
 assert.deepEqual(
-  elegirEtiquetas(['sports', 'car', 'night', 'goku'], existentes, new Map([['goku', { value: 'son_goku', category: 4, post_count: 5 }]])),
+  elegirEtiquetas(['sports', 'car', 'night', 'goku'], existentes, new Map([['goku', { value: 'son_goku', category: 4, post_count: 5 }]])).anime,
   ['son_goku', 'sports_car'],
 );
 

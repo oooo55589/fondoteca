@@ -57,17 +57,19 @@ function cargarImagen(direccion, conCors = true) {
   });
 }
 
+const botonesTema = document.querySelectorAll('.cambia-tema');
 function pintarBotonTema() {
   const claro = raiz.dataset.tema === 'claro';
-  $('tema').textContent = claro ? 'Modo oscuro' : 'Modo claro';
+  for (const b of botonesTema) b.textContent = claro ? 'Modo oscuro' : 'Modo claro';
   document.querySelector('meta[name="theme-color"]').content = claro ? '#f1edf7' : '#17121f';
 }
-$('tema').addEventListener('click', () => {
+const cambiarTema = () => {
   const claro = raiz.dataset.tema !== 'claro';
   raiz.dataset.tema = claro ? 'claro' : 'oscuro';
   try { localStorage.setItem('tema', raiz.dataset.tema); } catch { /* no se recuerda */ }
   pintarBotonTema();
-});
+};
+for (const b of botonesTema) b.addEventListener('click', cambiarTema);
 pintarBotonTema();
 
 function pintarBotonMovimiento() {
@@ -329,15 +331,15 @@ const bajar = () => $('fondos').scrollIntoView({ behavior: quieto.matches ? 'aut
 
 async function porPalabras(texto, signal) {
   const palabras = traducir(texto);
-  let anime = [];
+  let etiquetas = { anime: [], obra: false };
   let sinEtiquetas = false;
   try {
-    anime = await buscarEtiquetas(palabras, signal);
+    etiquetas = await buscarEtiquetas(palabras, signal);
   } catch {
     sinEtiquetas = true;
   }
   signal.throwIfAborted();
-  const cargada = mostrar({ foto: palabras.join(' '), anime, tipo: 'ambos' });
+  const cargada = mostrar({ foto: palabras.join(' '), anime: etiquetas.anime, tipo: etiquetas.obra ? 'anime' : 'ambos', estricta: true });
   if (sinEtiquetas) cargada.then(() => { if (!signal.aborted) $('avisos').textContent += ' Danbooru no responde ahora.'; });
 }
 
@@ -348,25 +350,27 @@ async function conIA(texto, previo) {
   let porEspera = false;
   const intento = async () => {
     const r = await preguntar(texto, previo, signal);
-    let anime = [];
+    let etiquetas = { anime: [], obra: false };
     let sinEtiquetas = false;
     if (r.tipo !== 'foto') {
       try {
-        anime = await comprobarEtiquetas(r.anime, signal);
-        if (!anime.length && r.foto) anime = await buscarEtiquetas(traducir(r.foto), signal);
+        etiquetas = await comprobarEtiquetas(r.anime, signal);
+        if (!etiquetas.anime.length && r.foto) etiquetas = await buscarEtiquetas(traducir(r.foto), signal);
       } catch {
         sinEtiquetas = true;
       }
     }
     signal.throwIfAborted();
+    const { anime } = etiquetas;
+    const tipo = etiquetas.obra ? 'anime' : r.tipo;
     historial = [...previo, { pregunta: texto, respuesta: r }].slice(-3);
     formato = r.formato ?? formato;
     estado('');
     $('frase').textContent = r.respuesta;
-    const busca = [r.tipo !== 'anime' && r.foto, ...anime.map((e) => e.replace(/_/g, ' '))].filter(Boolean);
+    const busca = [tipo !== 'anime' && r.foto, ...anime.map((e) => e.replace(/_/g, ' '))].filter(Boolean);
     $('entendido').textContent = busca.length
       ? `He entendido que busque ${busca.join(', ')}, para ${formato === 'movil' ? 'móvil' : 'ordenador'}.` : '';
-    await mostrar({ foto: r.foto, anime, tipo: r.tipo });
+    await mostrar({ foto: r.foto, anime, tipo, estricta: true });
     if (sinEtiquetas && !signal.aborted) $('avisos').textContent += ' Danbooru no responde ahora.';
   };
 
