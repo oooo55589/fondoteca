@@ -2,8 +2,8 @@
 
 // c(nombre, búsqueda de fotos, etiquetas de Danbooru, tipo, extras)
 const c = (nombre, foto, anime, tipo = 'ambos', extra) => ({ nombre, foto, anime, tipo, ...extra });
-// Commons tiene pocos coches verticales: en móvil se busca más amplio.
-const COCHE_MOVIL = { fotoMovil: 'automobile OR automobiles OR "sports car"', animeMovil: ['sports_car', 'no_humans'] };
+// Commons tiene pocos coches verticales: en móvil se buscan más marcas. «car» a secas trae calles y torres con coches aparcados.
+const COCHE_MOVIL = { fotoMovil: 'porsche OR ferrari OR lamborghini OR corvette OR mclaren OR maserati OR bugatti OR mustang OR roadster OR cabriolet', animeMovil: ['sports_car', 'no_humans'] };
 
 export const CATEGORIAS = Object.entries({
   'Para empezar': [
