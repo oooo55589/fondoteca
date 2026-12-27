@@ -3,7 +3,7 @@
 // c(nombre, búsqueda de fotos, etiquetas de Danbooru, tipo, extras)
 const c = (nombre, foto, anime, tipo = 'ambos', extra) => ({ nombre, foto, anime, tipo, ...extra });
 // Commons tiene pocos coches verticales: en móvil se busca más amplio.
-const COCHE_MOVIL = { fotoMovil: 'automobile OR automobiles OR "sports car"' };
+const COCHE_MOVIL = { fotoMovil: 'automobile OR automobiles OR "sports car"', animeMovil: ['sports_car', 'no_humans'] };
 
 export const CATEGORIAS = Object.entries({
   'Para empezar': [
@@ -613,7 +613,7 @@ transparent_background grey_background beige_background two-tone_background`.spl
 const esMeme = (etiqueta) => etiqueta === 'meme' || etiqueta.endsWith('_(meme)');
 
 // Categorías de Commons de fotos que no son un fondo: retratos y grupos de gente, planos, letreros, aparatos.
-const FOTO_NO_SIRVE = /personality rights|group photographs|portrait photographs|diagrams|\bmaps\b|logos|smartphones|\bsigns\b|posters|documents|screenshots|stamps|lenses|on white background/i;
+const FOTO_NO_SIRVE = /personality rights|group photographs|portrait photographs|diagrams|\bmaps\b|logos|smartphones|\bsigns\b|posters|documents|screenshots|stamps|lenses|on white background|\bseats?\b|speedometers?|dashboards?|steering wheels?|\bgauges?\b/i;
 
 // ¿La foto va de lo que se busca? Commons también encuentra palabras sueltas en licencias y descripciones.
 // Plurales y derivados de la palabra pedida, no nombres que empiezan igual («rain» no es «Rainer»).
@@ -677,7 +677,7 @@ export function deCommons(pagina, formato, palabras = [], minimo = 0, parte) {
   const titulo = String(pagina.title).replace(/^File:/, '').replace(/\.\w+$/, '').replace(/_/g, ' ');
   if (terminoProhibido(titulo) || terminoProhibido(meta('Categories'))) return null;
   const nota = puntos(titulo, meta('Categories'), palabras, parte);
-  if (FOTO_NO_SIRVE.test(meta('Categories')) || nota < 0) return null;
+  if (FOTO_NO_SIRVE.test(`${titulo} | ${meta('Categories')}`) || nota < 0) return null;
   return {
     id: `c${pagina.pageid}`,
     fuente: 'Wikimedia Commons',

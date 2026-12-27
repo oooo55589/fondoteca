@@ -2,8 +2,8 @@
 import {
   CATEGORIAS, COLORES, buscarEtiquetas, coloresDe, comprobarEtiquetas, crearBusqueda, esperar, interpretar, normalizar,
   sugerir, sugerirObras, terminoProhibido, totales, traducir,
-} from './fuentes.js?v=3';
-import { preguntar } from './ia.js?v=3';
+} from './fuentes.js?v=4';
+import { preguntar } from './ia.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 const raiz = document.documentElement;
