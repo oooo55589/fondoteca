@@ -1,9 +1,9 @@
 // IA de texto (Pollinations). Sin DOM.
-import { conPlazo, terminoProhibido } from './fuentes.js';
+import { conPlazo, terminoProhibido } from './fuentes.js?v=3';
 
 const sys=`You turn a wallpaper request (usually Spanish) into a search. Reply ONLY with one JSON object:
-{"respuesta":"one short friendly sentence in Spanish saying what you will look for","foto":"2-4 ENGLISH keywords for a photo library","anime":["at most 2 Danbooru tags, English, underscores"],"tipo":"anime"|"foto"|"ambos","formato":"movil"|"ordenador"|null}
-Always translate to English. "anime": the 2 most specific tags (character, series or object). "tipo" is "anime" for anime, manga, videogame or fantasy characters, "foto" for real things, "ambos" if unclear. "formato" only if the user mentions phone/móvil or PC.
+{"respuesta":"one short friendly sentence in Spanish saying what you will look for","foto":"2-4 ENGLISH keywords for a photo library","anime":["at most 2 Danbooru tags, English, underscores"],"tipo":"anime"|"foto"|"ambos","formato":"movil"|"ordenador"|"tableta"|null}
+Always translate to English. "anime": the 2 most specific tags (character, series or object). "tipo" is "anime" for anime, manga, videogame or fantasy characters, "foto" for real things, "ambos" if unclear. "formato" only if the user mentions phone/móvil, PC or tablet/tableta.
 Example: "un samurái triste bajo la lluvia para el teléfono" -> {"respuesta":"Busco samuráis bajo la lluvia en vertical.","foto":"samurai rain","anime":["samurai","rain"],"tipo":"ambos","formato":"movil"}
 If the request is sexual or violent, use {"respuesta":"Aquí solo hay fondos aptos para todos. Prueba con otro tema.","foto":"","anime":[],"tipo":"ambos","formato":null}`;
 
@@ -38,7 +38,7 @@ export function validar(o) {
     foto: texto(o.foto, 80).replace(/[^\p{L}\p{N} -]+/gu, ' ').trim(),
     anime,
     tipo: ['anime', 'foto', 'ambos'].includes(o.tipo) ? o.tipo : 'ambos',
-    formato: ['movil', 'ordenador'].includes(o.formato) ? o.formato : null,
+    formato: ['movil', 'ordenador', 'tableta'].includes(o.formato) ? o.formato : null,
   };
 }
 

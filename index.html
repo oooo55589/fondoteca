@@ -5,23 +5,23 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src https:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="description" content="Fondos de pantalla para ordenador y móvil: fotos e ilustraciones buscadas en vivo en Danbooru, Wikimedia Commons y Openverse.">
+  <meta name="description" content="Fondos de pantalla para ordenador, móvil y tableta: fotos, ilustraciones y cuadros buscados en vivo en Danbooru, Wikimedia Commons, Openverse, la NASA y el Museo de Arte de Cleveland.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#17121f">
   <title>Fondoteca: fondos de pantalla</title>
   <link rel="icon" href="icono.svg" type="image/svg+xml">
-  <script src="tema.js"></script>
+  <script src="tema.js?v=3"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;700&family=Anybody:wdth,wght@50..150,100..900&display=swap">
-  <link rel="stylesheet" href="estilo.css">
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="estilo.css?v=3">
+  <script type="module" src="app.js?v=3"></script>
 </head>
 <body>
   <a class="saltar" href="#fondos">Saltar a los fondos</a>
 
   <header class="portada" id="portada">
-    <div class="lienzo" id="lienzo" aria-hidden="true"></div>
+    <div class="marco" aria-hidden="true"><div class="lienzo" id="lienzo"></div></div>
     <div class="velo"></div>
     <div class="cabecera">
       <h1 class="marca">Fondoteca</h1>
@@ -34,7 +34,10 @@
       <p class="reloj" id="reloj"></p>
       <p class="fecha" id="fecha"></p>
       <form class="buscador" id="buscador" role="search">
-        <input id="campo" type="search" maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="Coches japoneses de noche con neones" aria-label="Qué fondo quieres">
+        <div class="combo">
+          <input id="campo" type="search" maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="Coches japoneses de noche con neones" aria-label="Qué fondo quieres" role="combobox" aria-expanded="false" aria-controls="sugerencias" aria-autocomplete="list">
+          <ul class="sugerencias" id="sugerencias" role="listbox" aria-label="Sugerencias" hidden></ul>
+        </div>
         <button class="boton principal" value="palabras">Buscar</button>
         <button class="boton" value="ia">Preguntar a la IA</button>
       </form>
@@ -52,17 +55,41 @@
   </header>
 
   <div class="barra-filtros">
-    <nav class="categorias" id="categorias" aria-label="Categorías"></nav>
-    <div class="formatos" role="group" aria-label="Formato">
-      <button type="button" data-formato="ordenador" aria-pressed="false">Ordenador</button>
-      <button type="button" data-formato="movil" aria-pressed="false">Móvil</button>
+    <div class="temas">
+      <button type="button" class="boton" popovertarget="indice">Todos los temas</button>
+      <nav class="categorias" id="categorias" aria-label="Categorías"></nav>
     </div>
-    <button type="button" class="boton cambia-tema">Modo claro</button>
+    <div class="mandos-barra">
+      <div class="formatos" role="group" aria-label="Formato">
+        <button type="button" data-formato="ordenador" aria-pressed="false">Ordenador</button>
+        <button type="button" data-formato="movil" aria-pressed="false">Móvil</button>
+        <button type="button" data-formato="tableta" aria-pressed="false">Tableta</button>
+      </div>
+      <button type="button" class="boton" id="subir">Buscar</button>
+      <button type="button" class="boton cambia-tema">Modo claro</button>
+    </div>
   </div>
+
+  <nav class="indice" id="indice" popover aria-label="Todos los temas">
+    <button type="button" class="boton" popovertarget="indice" popovertargetaction="hide">Cerrar</button>
+    <div class="grupos" id="grupos"></div>
+  </nav>
 
   <main id="fondos" tabindex="-1">
     <h2 id="titulo">Todo</h2>
+    <p class="correccion" id="correccion" hidden><span id="corregido" aria-live="polite"></span> <button type="button" class="boton" id="tal-cual"></button></p>
+    <div class="filtros">
+      <div class="formatos" role="group" aria-label="Tamaño">
+        <button type="button" data-minimo="0" aria-pressed="true">Cualquiera</button>
+        <button type="button" data-minimo="2560" aria-pressed="false">2K o más</button>
+        <button type="button" data-minimo="3840" aria-pressed="false">4K o más</button>
+      </div>
+      <div class="colores" id="colores" role="group" aria-label="Color">
+        <button type="button" data-color="" aria-pressed="true">Todos</button>
+      </div>
+    </div>
     <p class="aviso"><span id="estado" aria-live="polite"></span> <span id="cuenta"></span></p>
+    <div class="cercanos" id="cercanos"></div>
     <section class="ia" id="panel-ia" aria-label="Conversación con la IA" hidden>
       <p class="frase" id="frase" aria-live="polite"></p>
       <p class="suave" id="entendido"></p>
@@ -82,6 +109,7 @@
     <p id="totales"></p>
     <p>Cada imagen pertenece a su autor. Mira su licencia antes de usarla para algo más que tu pantalla.</p>
     <p>Esta web está hecha con <a href="https://openverse.org/" target="_blank" rel="noopener noreferrer">Openverse</a>, pero Openverse no la respalda ni la certifica.</p>
+    <p>Las imágenes de la NASA no implican su respaldo.</p>
     <p>Las imágenes se cargan directamente desde esas webs.</p>
   </footer>
 

@@ -1,6 +1,9 @@
 // Interfaz. Los textos de las APIs solo entran con textContent.
-import { CATEGORIAS, buscarEtiquetas, comprobarEtiquetas, crearBusqueda, esperar, terminoProhibido, totales, traducir } from './fuentes.js';
-import { preguntar } from './ia.js';
+import {
+  CATEGORIAS, COLORES, buscarEtiquetas, coloresDe, comprobarEtiquetas, crearBusqueda, esperar, interpretar, normalizar,
+  sugerir, sugerirObras, terminoProhibido, totales, traducir,
+} from './fuentes.js?v=3';
+import { preguntar } from './ia.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 const raiz = document.documentElement;
@@ -20,29 +23,35 @@ function girarTono(nuevo) {
   raiz.style.setProperty('--h', tono.toFixed(1));
 }
 
-// Tono medio (OKLab) de la imagen; los colores más vivos pesan más.
-function tonoDe(img) {
+// Bytes RGBA de la imagen reducida a 24×24; null si no se puede leer (sin CORS).
+function pixeles(img) {
   try {
     const lienzo = document.createElement('canvas');
     lienzo.width = lienzo.height = 24;
     const ctx = lienzo.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(img, 0, 0, 24, 24);
-    const { data } = ctx.getImageData(0, 0, 24, 24);
-    const lineal = (v) => (v / 255) ** 2.2;
-    let a = 0;
-    let b = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const [r, g, azul] = [lineal(data[i]), lineal(data[i + 1]), lineal(data[i + 2])];
-      const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * azul);
-      const m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * azul);
-      const s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * azul);
-      a += 1.978 * l - 2.4286 * m + 0.4506 * s;
-      b += 0.0259 * l + 0.7828 * m - 0.8087 * s;
-    }
-    return Math.hypot(a, b) > 1 ? ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 : null;
+    return ctx.getImageData(0, 0, 24, 24).data;
   } catch {
-    return null; // imagen sin CORS
+    return null;
   }
+}
+
+// Tono medio (OKLab) de la imagen; los colores más vivos pesan más.
+function tonoDe(img) {
+  const data = pixeles(img);
+  if (!data) return null;
+  const lineal = (v) => (v / 255) ** 2.2;
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, azul] = [lineal(data[i]), lineal(data[i + 1]), lineal(data[i + 2])];
+    const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * azul);
+    const m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * azul);
+    const s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * azul);
+    a += 1.978 * l - 2.4286 * m + 0.4506 * s;
+    b += 0.0259 * l + 0.7828 * m - 0.8087 * s;
+  }
+  return Math.hypot(a, b) > 1 ? ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 : null;
 }
 
 // Con CORS para poder leer el color; si la web no lo permite, sin él.
@@ -202,6 +211,14 @@ let busqueda = null;
 let control = null;
 let cargando = false;
 let fin = false;
+let minimo = 0;
+let color = '';
+
+// Parte de la miniatura que tiene que ser del color pedido; blanco y negro piden media imagen.
+const UMBRAL_COLOR = 0.18;
+const UMBRAL_BLANCO_NEGRO = 0.5;
+// Los textos de estado que se pueden pisar: los avisos de la IA no.
+const DE_LA_CUENTA = /^($|Buscando|\d|No hay)/;
 
 const estado = (texto, pensando = false) => {
   $('estado').textContent = texto;
@@ -225,6 +242,7 @@ function vaciar() {
   lista = [];
   $('galeria').replaceChildren();
   $('avisos').textContent = '';
+  $('cercanos').replaceChildren();
   $('mas').hidden = true;
   marcarFormato();
 }
@@ -232,43 +250,87 @@ function vaciar() {
 function mostrar(nuevo) {
   spec = nuevo;
   vaciar();
-  busqueda = crearBusqueda({ ...spec, formato }, control.signal);
+  busqueda = crearBusqueda({ ...spec, formato, minimo }, control.signal);
   return cargarMas();
+}
+
+async function tieneColor(fondo, id) {
+  const img = await Promise.race([cargarImagen(fondo.muestra), esperar(6000, control.signal)]).catch(() => null);
+  const datos = img && pixeles(img);
+  return Boolean(datos) && coloresDe(datos)[id] >= (id === 'blanco' || id === 'negro' ? UMBRAL_BLANCO_NEGRO : UMBRAL_COLOR);
 }
 
 async function cargarMas() {
   if (!busqueda || cargando || fin) return;
   const mia = busqueda;
+  const filtro = color;
   cargando = true;
   $('mas').disabled = true;
-  if (!lista.length && !$('estado').textContent) estado('Buscando fondos…');
-  let resultado;
-  try {
-    resultado = await mia.siguiente();
-  } catch {
+  if (!lista.length && DE_LA_CUENTA.test($('estado').textContent)) estado('Buscando fondos…');
+  let puestos = 0;
+  let avisos = [];
+  let fallo = false;
+  // Con color se descarta mucho: se piden más tandas hasta juntar 12.
+  for (let tanda = 0; tanda < (filtro ? 6 : 1) && !fin && puestos < 12; tanda++) {
+    let resultado;
+    try {
+      resultado = await mia.siguiente();
+    } catch {
+      fallo = true;
+    }
     if (mia !== busqueda) return;
-    cargando = false;
-    $('mas').disabled = false;
-    $('mas').hidden = false;
-    $('avisos').textContent = 'No se ha podido buscar. Revisa tu conexión y vuelve a intentarlo.';
-    if ($('estado').textContent === 'Buscando fondos…') estado('');
-    return;
+    if (fallo) break;
+    // De 24 en 24, para que el plazo de cada miniatura no se gaste esperando turno.
+    const lote = filtro ? 24 : resultado.fondos.length;
+    for (let i = 0; i < resultado.fondos.length; i += lote) {
+      let fondos = resultado.fondos.slice(i, i + lote);
+      if (filtro) {
+        const vale = await Promise.all(fondos.map((f) => tieneColor(f, filtro)));
+        if (mia !== busqueda) return;
+        fondos = fondos.filter((_, j) => vale[j]);
+      }
+      lista.push(...fondos);
+      $('galeria').append(...fondos.map(crearPieza));
+      puestos += fondos.length;
+      pasosVisor();
+    }
+    fin = resultado.fin;
+    avisos = resultado.avisos;
   }
-  if (mia !== busqueda) return;
   cargando = false;
-  fin = resultado.fin;
-  lista.push(...resultado.fondos);
-  $('galeria').append(...resultado.fondos.map(crearPieza));
-  $('avisos').textContent = resultado.avisos.join(' ');
   $('mas').disabled = false;
   $('mas').hidden = fin;
-  pasosVisor();
-  // No pisa los avisos de la IA.
-  if (/^($|Buscando|\d|No hay)/.test($('estado').textContent)) {
-    estado(lista.length ? `${numero.format(lista.length)} fondos`
-      : fin ? 'No hay fondos para eso. Prueba con otras palabras.' : 'No hay fondos todavía. Pulsa «Cargar más fondos».');
+  $('avisos').textContent = fallo ? 'No se ha podido buscar. Revisa tu conexión y vuelve a intentarlo.' : avisos.join(' ');
+  if (DE_LA_CUENTA.test($('estado').textContent)) {
+    if (lista.length) estado(`${numero.format(lista.length)} fondos`);
+    else if (fallo) estado('');
+    else if (minimo || color) estado(`No hay fondos ${fin ? '' : 'todavía '}con ese tamaño o color.`);
+    else estado(fin ? 'No hay fondos para eso. Prueba con otras palabras.' : 'No hay fondos todavía. Pulsa «Cargar más fondos».');
   }
-  if (resultado.fondos.length && $('centinela').getBoundingClientRect().top < innerHeight + 600) cargarMas();
+  if (!lista.length && !fallo) ofrecerSalidas();
+  if (puestos && !fallo && $('centinela').getBoundingClientRect().top < innerHeight + 600) cargarMas();
+}
+
+function botonSuelto(texto, alPulsar) {
+  const boton = document.createElement('button');
+  boton.type = 'button';
+  boton.className = 'boton';
+  boton.textContent = texto;
+  boton.addEventListener('click', alPulsar);
+  return boton;
+}
+
+// Sin resultados: quitar los filtros o, si no hay, temas cercanos a lo pedido.
+function ofrecerSalidas() {
+  if (minimo || color) {
+    $('cercanos').replaceChildren(botonSuelto('Quitar filtros', () => filtrar(0, '')));
+    return;
+  }
+  if (!fin) return;
+  const pedido = $('titulo').textContent;
+  let temas = sugerir(pedido).filter((t) => normalizar(t) !== normalizar(pedido)).slice(0, 5);
+  if (!temas.length) temas = CATEGORIAS.slice(1, 6).map((c) => c.nombre);
+  $('cercanos').replaceChildren(...temas.map((t) => botonSuelto(t, () => elegirTema(t))));
 }
 
 function crearPieza(fondo) {
@@ -323,23 +385,39 @@ function nuevaPeticion(titulo, conIA = false) {
   $('frase').textContent = '';
   $('entendido').textContent = '';
   $('aviso-portada').textContent = '';
-  for (const b of $('categorias').children) b.setAttribute('aria-pressed', b.textContent === titulo);
+  $('correccion').hidden = true;
+  for (const b of document.querySelectorAll('[data-categoria]')) {
+    const activa = b.dataset.categoria === titulo;
+    b.setAttribute('aria-pressed', activa);
+    // Cuando ya se ha ensanchado. No se usa scrollIntoView porque también movería la página.
+    if (activa && b.parentElement === $('categorias')) setTimeout(() => aLaVista(b), 400);
+  }
   return controlIA.signal;
 }
 
 const bajar = () => $('fondos').scrollIntoView({ behavior: quieto.matches ? 'auto' : 'smooth' });
 
-async function porPalabras(texto, signal) {
-  const palabras = traducir(texto);
-  let etiquetas = { anime: [], obra: false };
-  let sinEtiquetas = false;
-  try {
-    etiquetas = await buscarEtiquetas(palabras, signal);
-  } catch {
-    sinEtiquetas = true;
-  }
+function aLaVista(boton) {
+  const marco = $('categorias').getBoundingClientRect();
+  const { left, right } = boton.getBoundingClientRect();
+  if (left < marco.left) $('categorias').scrollLeft -= marco.left - left;
+  else if (right > marco.right) $('categorias').scrollLeft += right - marco.right;
+}
+
+async function porPalabras(texto, signal, tal_cual = false) {
+  const { palabras, etiquetas, corregido, sinEtiquetas } = await interpretar(texto, signal, { tal_cual });
   signal.throwIfAborted();
   const cargada = mostrar({ foto: palabras.join(' '), anime: etiquetas.anime, tipo: etiquetas.obra ? 'anime' : 'ambos', estricta: true });
+  if (corregido) {
+    $('corregido').textContent = `He buscado “${corregido}”.`;
+    $('tal-cual').textContent = `Buscar “${texto}” tal cual`;
+    $('tal-cual').onclick = () => {
+      const nueva = nuevaPeticion(texto);
+      estado('Buscando fondos…');
+      porPalabras(texto, nueva, true).catch(() => {});
+    };
+    $('correccion').hidden = false;
+  }
   if (sinEtiquetas) cargada.then(() => { if (!signal.aborted) $('avisos').textContent += ' Danbooru no responde ahora.'; });
 }
 
@@ -366,10 +444,11 @@ async function conIA(texto, previo) {
     historial = [...previo, { pregunta: texto, respuesta: r }].slice(-3);
     formato = r.formato ?? formato;
     estado('');
+    $('correccion').hidden = true; // era de la búsqueda por palabras de la espera
     $('frase').textContent = r.respuesta;
     const busca = [tipo !== 'anime' && r.foto, ...anime.map((e) => e.replace(/_/g, ' '))].filter(Boolean);
     $('entendido').textContent = busca.length
-      ? `He entendido que busque ${busca.join(', ')}, para ${formato === 'movil' ? 'móvil' : 'ordenador'}.` : '';
+      ? `He entendido que busque ${busca.join(', ')}, para ${{ movil: 'móvil', tableta: 'tableta' }[formato] ?? 'ordenador'}.` : '';
     await mostrar({ foto: r.foto, anime, tipo, estricta: true });
     if (sinEtiquetas && !signal.aborted) $('avisos').textContent += ' Danbooru no responde ahora.';
   };
@@ -422,6 +501,7 @@ function pedir(texto, modo, previo = []) {
 
 $('buscador').addEventListener('submit', (e) => {
   e.preventDefault();
+  cerrarSugerencias();
   pedir($('campo').value.trim(), e.submitter?.value ?? 'palabras');
 });
 $('cambio').addEventListener('submit', (e) => {
@@ -431,19 +511,56 @@ $('cambio').addEventListener('submit', (e) => {
   pedir(texto, 'ia', historial);
 });
 
-for (const categoria of CATEGORIAS) {
-  const boton = document.createElement('button');
-  boton.type = 'button';
-  boton.textContent = categoria.nombre;
-  boton.setAttribute('aria-pressed', categoria === CATEGORIAS[0]);
-  boton.addEventListener('click', () => {
-    nuevaPeticion(categoria.nombre);
-    mostrar(categoria);
-  });
-  $('categorias').append(boton);
+function elegirCategoria(categoria) {
+  nuevaPeticion(categoria.nombre);
+  mostrar(categoria);
 }
 
-for (const boton of document.querySelectorAll('.formatos button')) {
+// Un tema suelto: su categoría si la hay; si no, se busca por palabras.
+function elegirTema(nombre) {
+  const categoria = CATEGORIAS.find((c) => c.nombre === nombre);
+  if (!categoria) {
+    pedir(nombre, 'palabras');
+    return;
+  }
+  document.activeElement?.blur();
+  elegirCategoria(categoria);
+  bajar();
+}
+
+function botonCategoria(categoria, alPulsar) {
+  const boton = document.createElement('button');
+  boton.type = 'button';
+  boton.textContent = boton.dataset.categoria = categoria.nombre;
+  boton.setAttribute('aria-pressed', categoria === CATEGORIAS[0]);
+  boton.addEventListener('click', alPulsar);
+  return boton;
+}
+
+const grupos = new Map();
+for (const categoria of CATEGORIAS) {
+  $('categorias').append(botonCategoria(categoria, () => elegirCategoria(categoria)));
+  if (!grupos.has(categoria.grupo)) {
+    const grupo = document.createElement('section');
+    const titulo = document.createElement('h3');
+    titulo.textContent = categoria.grupo;
+    grupo.append(titulo);
+    grupos.set(categoria.grupo, grupo);
+    $('grupos').append(grupo);
+  }
+  grupos.get(categoria.grupo).append(botonCategoria(categoria, () => {
+    $('indice').hidePopover();
+    elegirCategoria(categoria);
+    bajar();
+  }));
+}
+
+$('subir').addEventListener('click', () => {
+  $('campo').focus({ preventScroll: true });
+  scrollTo({ top: 0, behavior: quieto.matches ? 'auto' : 'smooth' });
+});
+
+for (const boton of document.querySelectorAll('button[data-formato]')) {
   boton.addEventListener('click', async () => {
     if (boton.dataset.formato === formato) return;
     formato = boton.dataset.formato;
@@ -456,6 +573,146 @@ for (const boton of document.querySelectorAll('.formatos button')) {
     else marcarFormato();
   });
 }
+
+// ---------- Filtros ----------
+
+for (const [id, nombre, muestra] of COLORES) {
+  const boton = document.createElement('button');
+  boton.type = 'button';
+  boton.dataset.color = id;
+  boton.setAttribute('aria-label', nombre);
+  boton.setAttribute('aria-pressed', 'false');
+  boton.title = nombre;
+  const pantalla = document.createElement('i');
+  pantalla.style.background = muestra;
+  boton.append(pantalla);
+  $('colores').append(boton);
+}
+
+function filtrar(nuevoMinimo, nuevoColor) {
+  if (nuevoMinimo === minimo && nuevoColor === color) return;
+  minimo = nuevoMinimo;
+  color = nuevoColor;
+  for (const b of document.querySelectorAll('button[data-minimo]')) b.setAttribute('aria-pressed', Number(b.dataset.minimo) === minimo);
+  for (const b of document.querySelectorAll('button[data-color]')) b.setAttribute('aria-pressed', b.dataset.color === color);
+  // Con la IA pensando no hay búsqueda que repetir: se usarán al llegar.
+  if (busqueda) mostrar(spec);
+}
+for (const b of document.querySelectorAll('button[data-minimo]')) b.addEventListener('click', () => filtrar(Number(b.dataset.minimo), color));
+for (const b of document.querySelectorAll('button[data-color]')) b.addEventListener('click', () => filtrar(minimo, b.dataset.color));
+
+// ---------- Sugerencias ----------
+
+const combo = { opciones: [], activa: -1, reloj: 0, control: null };
+
+function cancelarSugerencias() {
+  clearTimeout(combo.reloj);
+  combo.control?.abort();
+}
+
+function senalar(i) {
+  combo.activa = i;
+  [...$('sugerencias').children].forEach((li, j) => li.setAttribute('aria-selected', j === i));
+  if (i < 0) $('campo').removeAttribute('aria-activedescendant');
+  else {
+    $('campo').setAttribute('aria-activedescendant', `sugerencia-${i}`);
+    // La lista es absoluta: solo se desplaza ella.
+    const li = $('sugerencias').children[i];
+    const caja = $('sugerencias');
+    if (li.offsetTop < caja.scrollTop) caja.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > caja.scrollTop + caja.clientHeight) caja.scrollTop = li.offsetTop + li.offsetHeight - caja.clientHeight;
+  }
+}
+
+function abrirLista(abierta) {
+  $('sugerencias').hidden = !abierta;
+  $('campo').setAttribute('aria-expanded', abierta);
+}
+
+function pintarSugerencias() {
+  $('sugerencias').replaceChildren(...combo.opciones.map((opcion, i) => {
+    const li = document.createElement('li');
+    li.id = `sugerencia-${i}`;
+    li.setAttribute('role', 'option');
+    const texto = document.createElement('span');
+    texto.textContent = opcion.texto;
+    li.append(texto);
+    if (opcion.clase) {
+      const clase = document.createElement('span');
+      clase.className = 'suave';
+      clase.textContent = opcion.clase;
+      li.append(clase);
+    }
+    li.addEventListener('click', () => elegirSugerencia(opcion));
+    return li;
+  }));
+  abrirLista(combo.opciones.length > 0);
+  senalar(combo.activa);
+}
+
+function cerrarSugerencias() {
+  cancelarSugerencias();
+  abrirLista(false);
+  senalar(-1);
+}
+
+function sugerirAlEscribir() {
+  cancelarSugerencias();
+  const texto = $('campo').value.trim();
+  combo.activa = -1;
+  combo.opciones = texto.length < 2 ? [] : sugerir(texto).map((t) => ({ texto: t }));
+  pintarSugerencias();
+  if (texto.length < 2 || terminoProhibido(texto)) return;
+  const pedida = combo.control = new AbortController();
+  combo.reloj = setTimeout(async () => {
+    const obras = await sugerirObras(texto, pedida.signal).catch(() => []);
+    if (pedida.signal.aborted) return;
+    // Las repetidas ocupan el sitio de la que había y las demás van al final: nada se mueve.
+    for (const obra of obras) {
+      const i = combo.opciones.findIndex((o) => !o.etiqueta && normalizar(o.texto) === normalizar(obra.texto));
+      if (i < 0) combo.opciones.push(obra);
+      else combo.opciones[i] = obra;
+    }
+    pintarSugerencias();
+  }, 200);
+}
+
+function elegirSugerencia({ texto, etiqueta }) {
+  $('campo').value = texto;
+  cerrarSugerencias();
+  if (!etiqueta) {
+    elegirTema(texto);
+    return;
+  }
+  document.activeElement?.blur();
+  nuevaPeticion(texto);
+  estado('Buscando fondos…');
+  bajar();
+  mostrar({ foto: '', anime: [etiqueta], tipo: 'anime', estricta: true });
+}
+
+$('campo').addEventListener('input', sugerirAlEscribir);
+$('campo').addEventListener('blur', cerrarSugerencias);
+$('campo').addEventListener('keydown', (e) => {
+  const abierta = !$('sugerencias').hidden;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!abierta) sugerirAlEscribir();
+    const n = combo.opciones.length;
+    if (!n) return;
+    if (e.key === 'ArrowDown') senalar((combo.activa + 1) % n);
+    else senalar(combo.activa <= 0 ? n - 1 : combo.activa - 1);
+  } else if (e.key === 'Enter' && abierta && combo.activa >= 0) {
+    e.preventDefault();
+    elegirSugerencia(combo.opciones[combo.activa]);
+  } else if (e.key === 'Escape') {
+    // En un campo de búsqueda, Escape borraría lo escrito.
+    e.preventDefault();
+    cerrarSugerencias();
+  } else if (e.key === 'Tab') cerrarSugerencias();
+});
+// Sin esto, pulsar la lista quitaría el foco del campo y se cerraría antes del clic.
+$('sugerencias').addEventListener('pointerdown', (e) => e.preventDefault());
 
 // ---------- Visor ----------
 
@@ -590,11 +847,13 @@ $('descargar').addEventListener('click', async () => {
 // ---------- Pie ----------
 
 async function contar() {
-  const { danbooru, commons, openverse } = await totales();
+  const { danbooru, commons, openverse, nasa, cleveland } = await totales();
   const cifra = ([n, leida]) => `${numero.format(n)}${leida ? '' : ' (cifra del 27-12-2026; ahora no se ha podido leer)'}`;
   $('totales').textContent = `Fondoteca busca en vivo en ${cifra(danbooru)} ilustraciones de Danbooru aptas para todos, `
-    + `${cifra(commons)} fotos de calidad de Wikimedia Commons y el catálogo de Openverse `
-    + `(${cifra(openverse)} imágenes con licencia abierta; no todas valen como fondo).`;
+    + `${cifra(commons)} fotos de calidad, valiosas o destacadas de Wikimedia Commons, `
+    + `${cifra(cleveland)} cuadros del Museo de Arte de Cleveland, `
+    + `${cifra(nasa)} imágenes de la NASA (muchas son de gente, actos o gráficos y no valen de fondo) `
+    + `y el catálogo de Openverse (${cifra(openverse)} imágenes con licencia abierta; no todas valen como fondo).`;
   $('cuantas').textContent = `Más de ${Math.floor((danbooru[0] + commons[0]) / 1e6)} millones de imágenes para elegir`;
 }
 
