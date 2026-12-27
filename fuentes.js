@@ -77,7 +77,7 @@ agua:water|rojo:red|roja:red|azul:blue|verde:green|amarillo:yellow|morado:purple
 negro:black|negra:black|blanco:white|blanca:white|dorado:golden|plateado:silver|oscuro:dark|oscura:dark|
 colorido:colorful|clasico:classic|antiguo:old|moderno:modern|futuro:future|futurista:futuristic|
 minimalista:minimalist|abstracto:abstract|relajante:calm|tranquilo:calm|solitario:lonely|instinto:instinct|ataque titan:attack on titan|bola dragon:dragon ball|caballero zodiaco:saint seiya|
-guardian noche:demon slayer|montana nevada:snowy mountain|volando:flying|
+guardian noche:demon slayer|montana nevada:snowy mountain|volando:flying|luna llena:full moon|moto deportiva:sport motorcycle|triste:sad|
 chica:girl|chico:boy|videojuego:video game|futbol:football|musica:music|guitarra:guitar|libro:book|cafe:coffee
 `.split('|').map((par) => par.trim().split(':')));
 
