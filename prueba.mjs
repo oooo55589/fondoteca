@@ -28,6 +28,7 @@ const reZero = { value: 're:zero_kara_hajimeru_isekai_seikatsu', category: 3, po
 assert.equal(aceptarAutocomplete('re_zero', [zenless, reZero]), reZero);
 assert.equal(aceptarAutocomplete('demon_slayer', [{ value: 'kimetsu_no_yaiba', antecedent: 'demon_slayer_(series)', category: 3 }]).value, 'kimetsu_no_yaiba');
 assert.equal(aceptarAutocomplete('zero', [{ value: 'zero', category: 1, post_count: 900 }]), undefined);
+assert.equal(aceptarAutocomplete('car_night', [{ value: 'mare_night', antecedent: 'car_night', category: 4, post_count: 3 }]), undefined);
 assert.equal(aceptarAutocomplete('new_york', [{ value: 'new_york_yankees', category: 3, post_count: 90 }]), undefined);
 assert.equal(aceptarAutocomplete('eiffel', [{ value: 'blue_(eiffel_65)', category: 4, post_count: 900 }]), undefined);
 assert.deepEqual(elegirEtiquetas(['re', 'zero'], new Map(), new Map([['re_zero', reZero], ['zero', zenless]])), { anime: [reZero.value], obra: true });

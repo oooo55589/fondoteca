@@ -77,7 +77,7 @@ agua:water|rojo:red|roja:red|azul:blue|verde:green|amarillo:yellow|morado:purple
 negro:black|negra:black|blanco:white|blanca:white|dorado:golden|plateado:silver|oscuro:dark|oscura:dark|
 colorido:colorful|clasico:classic|antiguo:old|moderno:modern|futuro:future|futurista:futuristic|
 minimalista:minimalist|abstracto:abstract|relajante:calm|tranquilo:calm|solitario:lonely|instinto:instinct|ataque titan:attack on titan|bola dragon:dragon ball|caballero zodiaco:saint seiya|
-guardian noche:demon slayer|montana nevada:snowy mountain|
+guardian noche:demon slayer|montana nevada:snowy mountain|volando:flying|
 chica:girl|chico:boy|videojuego:video game|futbol:football|musica:music|guitarra:guitar|libro:book|cafe:coffee
 `.split('|').map((par) => par.trim().split(':')));
 
@@ -128,7 +128,7 @@ export function aceptarAutocomplete(busqueda, resultados) {
   const pedida = trozos(busqueda).join(' ');
   const casa = (r, nombre) => {
     const limpio = trozos(String(nombre ?? '').replace(/_?\(.*/, '')).join(' ');
-    return limpio === pedida || (r.post_count >= CONOCIDA && (limpio.startsWith(`${pedida} `)
+    return (limpio === pedida && nombre === r.value) || (r.post_count >= CONOCIDA && (limpio === pedida || limpio.startsWith(`${pedida} `)
       || (!pedida.includes(' ') && limpio.endsWith(` ${pedida}`))));
   };
   return (resultados ?? []).find((r) => (r.value === busqueda && esTema(r)) || (esObra(r)
@@ -148,7 +148,8 @@ export function elegirEtiquetas(palabras, existentes, porFrase = new Map()) {
     elegidas.set(exacta ? nombre : datos.value, datos);
   }
   const lista = [...elegidas].filter(([nombre]) => !terminoProhibido(nombre));
-  if (lista.length > 2) lista.sort(([, a], [, b]) => esObra(b) - esObra(a) || a.post_count - b.post_count);
+  // La serie o el personaje va primero: es la que queda sola cuando se agota la combinación.
+  lista.sort(([, a], [, b]) => esObra(b) - esObra(a) || (lista.length > 2 ? a.post_count - b.post_count : 0));
   return resumir(lista.slice(0, 2));
 }
 
