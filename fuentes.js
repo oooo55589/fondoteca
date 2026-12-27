@@ -3,7 +3,7 @@
 // c(nombre, búsqueda de fotos, etiquetas de Danbooru, tipo, extras)
 const c = (nombre, foto, anime, tipo = 'ambos', extra) => ({ nombre, foto, anime, tipo, ...extra });
 // Commons tiene pocos coches verticales: en móvil se buscan más marcas. «car» a secas trae calles y torres con coches aparcados.
-const COCHE_MOVIL = { fotoMovil: 'porsche OR ferrari OR lamborghini OR corvette OR mclaren OR maserati OR bugatti OR mustang OR roadster OR cabriolet', animeMovil: ['sports_car', 'no_humans'] };
+const COCHE_MOVIL = { fotoMovil: 'porsche OR ferrari OR lamborghini OR corvette OR mclaren OR maserati OR bugatti OR roadster OR cabriolet', animeMovil: ['sports_car', 'no_humans'] };
 
 export const CATEGORIAS = Object.entries({
   'Para empezar': [
@@ -612,8 +612,9 @@ crossover multiple_crossover everyone lineup column_lineup annotated animalizati
 transparent_background grey_background beige_background two-tone_background`.split(/\s+/));
 const esMeme = (etiqueta) => etiqueta === 'meme' || etiqueta.endsWith('_(meme)');
 
-// Categorías de Commons de fotos que no son un fondo: retratos y grupos de gente, planos, letreros, aparatos.
-const FOTO_NO_SIRVE = /personality rights|group photographs|portrait photographs|diagrams|\bmaps\b|logos|smartphones|\bsigns\b|posters|documents|screenshots|stamps|lenses|on white background|\bseats?\b|speedometers?|dashboards?|steering wheels?|\bgauges?\b/i;
+// Categorías de Commons de fotos que no son un fondo: retratos y grupos de gente, planos, letreros, aparatos,
+// y lo que se llama como un coche sin serlo (el escultor Ettore Ferrari, la torre Porsche Design).
+const FOTO_NO_SIRVE = /personality rights|group photographs|portrait photographs|diagrams|\bmaps\b|logos|smartphones|\bsigns\b|posters|documents|screenshots|stamps|lenses|on white background|\bseats?\b|speedometers?|dashboards?|steering wheels?|\bgauges?\b|ettore ferrari|da ferrari|piazza ferrari|porsche design|flugmotor/i;
 
 // ¿La foto va de lo que se busca? Commons también encuentra palabras sueltas en licencias y descripciones.
 // Plurales y derivados de la palabra pedida, no nombres que empiezan igual («rain» no es «Rainer»).
