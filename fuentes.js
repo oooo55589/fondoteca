@@ -49,7 +49,7 @@ export function terminoProhibido(texto) {
 
 // ---------- Palabras ----------
 
-const VACIAS = new Set(`a al algo ano anos bajo busca buscame como con dame de del donde el en es esta este estilo
+const VACIAS = new Set(`mejor vertical horizontal telefono pc a al algo ano anos bajo busca buscame como con dame de del donde el en es esta este estilo
 fondo fondos foto fotos imagen imagenes la las lo los mas me mi movil muy o ordenador pantalla para pero
 pon por que quiero se sin sobre su tipo un una unas unos ver y`.split(/\s+/));
 

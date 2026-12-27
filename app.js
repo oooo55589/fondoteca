@@ -378,7 +378,7 @@ async function conIA(texto, previo) {
       if (signal.aborted) return;
       if (!error.espera) throw error;
       porEspera = true;
-      await porPalabras(texto, signal);
+      await porPalabras(`${previo.at(-1)?.respuesta.foto ?? ''} ${texto}`, signal);
       estado('Esto es una búsqueda por palabras. La IA gratuita responde una vez cada 45 segundos:');
       for (let s = error.espera; s > 0; s--) {
         $('cuenta').textContent = `te contesto en ${s} s`;
